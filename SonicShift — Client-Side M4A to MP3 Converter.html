@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SonicShift — Unlimited Local M4A to MP3 Converter</title>
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+
+    <!-- LameJS for client-side MP3 encoding -->
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+    <!-- JSZip for batch ZIP downloads -->
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+    <style>
+        /* Custom subtle scrollbar for dark audio-studio theme */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        @keyframes pulse-glow {
+            0%, 100% { box-shadow: 0 0 15px rgba(99, 102, 241, 0.25); }
+            50% { box-shadow: 0 0 28px rgba(139, 92, 246, 0.5); }
+        }
+        .drop-active {
+            animation: pulse-glow 1.5s infinite;
+            border-color: #818cf8 !important;
+            background-color: rgba(49, 46, 129, 0.25) !important;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased min-h-screen flex flex-col selection:bg-indigo-500/30 selection:text-indigo-200">
+
+    <!-- Ambient Background Glows -->
+    <div class="fixed inset-0 overflow-hidden pointer-events-none -z-10">
+        <div class="absolute -top-40 -left-40 w-96 h-96 bg-indigo-600/15 rounded-full blur-3xl"></div>
+        <div class="absolute top-1/3 -right-40 w-96 h-96 bg-violet-600/15 rounded-full blur-3xl"></div>
+        <div class="absolute -bottom-40 left-1/3 w-96 h-96 bg-emerald-600/10 rounded-full blur-3xl"></div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Header -->
+    <header class="border-b border-slate-800/80 bg-slate-950/70 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight text-white flex items-center gap-2">
+                        SonicShift
+                        <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">M4A → MP3</span>
+                    </h1>
+                    <p class="text-xs text-slate-400">Studio-grade local audio conversion</p>
+                </div>
+            </div>
+
+            <!-- Privacy & Unlimited Badge -->
+            <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-medium">
+                <svg class="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                </svg>
+                <span>100% Local • Private • Unlimited Songs</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 space-y-6">
+
+        <!-- Hero / Upload Dropzone -->
+        <section>
+            <div id="dropzone"
+                 class="relative group rounded-2xl border-2 border-dashed border-slate-700/80 bg-slate-900/50 backdrop-blur-sm p-8 sm:p-12 text-center transition-all duration-200 hover:border-indigo-500/70 hover:bg-slate-900/80 cursor-pointer">
+                <input id="file-input" type="file" accept=".m4a,audio/mp4,audio/x-m4a" multiple class="hidden" />
+
+                <div class="flex flex-col items-center justify-center space-y-4">
+                    <div class="w-16 h-16 rounded-2xl bg-slate-800/90 border border-slate-700 flex items-center justify-center group-hover:scale-105 group-hover:border-indigo-500/50 transition-transform duration-200 shadow-xl">
+                        <svg class="w-8 h-8 text-indigo-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                        </svg>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <h2 class="text-xl sm:text-2xl font-semibold text-white">Drop your M4A songs here</h2>
+                        <p class="text-sm text-slate-400 max-w-md mx-auto">
+                            Select as many <span class="text-slate-200 font-medium">.m4a</span> files as you want. Files are processed sequentially right in your browser—nothing is ever uploaded.
+                        </p>
+                    </div>
+
+                    <button id="browse-btn" type="button"
+                            class="mt-2 inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-medium text-sm shadow-lg shadow-indigo-500/25 transition-all active:scale-95">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                        </svg>
+                        Select M4A Files
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Controls & Settings Bar -->
+        <section id="controls-section" class="rounded-2xl bg-slate-900/70 backdrop-blur-md border border-slate-800 p-4 sm:p-5 space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <!-- Bitrate Selector -->
+                <div class="flex flex-wrap items-center gap-3">
+                    <label for="bitrate-select" class="text-sm font-medium text-slate-300 flex items-center gap-2">
+                        <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                        </svg>
+                        MP3 Bitrate:
+                    </label>
+                    <select id="bitrate-select"
+                            class="rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-sm font-medium px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 cursor-pointer">
+                        <option value="128">128 kbps (Standard)</option>
+                        <option value="192" selected>192 kbps (High Quality)</option>
+                        <option value="256">256 kbps (Studio)</option>
+                        <option value="320">320 kbps (Insane / Max)</option>
+                    </select>
+                </div>
+
+                <!-- Batch Action Buttons -->
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button id="convert-all-btn" type="button" disabled
+                            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-md shadow-indigo-500/20 transition-all active:scale-95">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <span id="convert-all-text">Convert All</span>
+                    </button>
+
+                    <button id="download-zip-btn" type="button" disabled
+                            class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-md shadow-emerald-500/20 transition-all active:scale-95">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                        </svg>
+                        <span>Download All (.zip)</span>
+                    </button>
+
+                    <button id="clear-all-btn" type="button" disabled
+                            class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-500/40 border border-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-300 text-sm font-medium transition-all active:scale-95">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                        Clear All
+                    </button>
+                </div>
+            </div>
+
+            <!-- Summary Stats Bar -->
+            <div class="pt-3 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-center gap-4 text-xs sm:text-sm text-slate-400">
+                    <span>Queue: <strong id="stat-total" class="text-white font-semibold">0</strong> songs</span>
+                    <span class="text-slate-700">•</span>
+                    <span>Completed: <strong id="stat-done" class="text-emerald-400 font-semibold">0</strong></span>
+                    <span class="text-slate-700">•</span>
+                    <span>Overall: <strong id="stat-percent" class="text-indigo-400 font-semibold">0%</strong></span>
+                </div>
+                <div class="w-full sm:w-56 h-2 rounded-full bg-slate-800 overflow-hidden">
+                    <div id="overall-progress-bar" class="h-full bg-gradient-to-r from-indigo-500 via-violet-500 to-emerald-500 transition-all duration-300 rounded-full" style="width: 0%"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Queue List Section -->
+        <section class="space-y-3">
+            <div id="empty-state" class="rounded-2xl border border-slate-800/70 bg-slate-900/30 py-12 px-4 text-center">
+                <p class="text-slate-400 text-sm">Your conversion queue is empty. Add M4A files above to get started.</p>
+            </div>
+
+            <div id="queue-list" class="space-y-3"></div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-800/60 py-6 mt-auto">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <p>Powered by Web Audio API, LameJS &amp; JSZip — 100% Client-Side Processing.</p>
+            <p>Zero server uploads. Your audio never leaves your device.</p>
+        </div>
+    </footer>
+
+    <script>
+        /**
+         * SonicShift — Client-Side M4A to MP3 Converter
+         * Handles unlimited sequential audio conversions locally using Web Audio API + LameJS.
+         */
+
+        // --- Application State ---
+        const state = {
+            queue: [],           // Array of track objects
+            isConverting: false, // Prevents overlapping batch loops
+            audioCtx: null,      // Shared AudioContext to respect browser limits
+            currentAudio: null,  // Active HTMLAudioElement for preview playback
+            playingId: null      // ID of the currently playing track
+        };
+
+        // --- DOM Elements ---
+        const dropzone = document.getElementById('dropzone');
+        const fileInput = document.getElementById('file-input');
+        const browseBtn = document.getElementById('browse-btn');
+        const bitrateSelect = document.getElementById('bitrate-select');
+        const convertAllBtn = document.getElementById('convert-all-btn');
+        const convertAllText = document.getElementById('convert-all-text');
+        const downloadZipBtn = document.getElementById('download-zip-btn');
+        const clearAllBtn = document.getElementById('clear-all-btn');
+        const queueList = document.getElementById('queue-list');
+        const emptyState = document.getElementById('empty-state');
+        const statTotal = document.getElementById('stat-total');
+        const statDone = document.getElementById('stat-done');
+        const statPercent = document.getElementById('stat-percent');
+        const overallProgressBar = document.getElementById('overall-progress-bar');
+        const toastContainer = document.getElementById('toast-container');
+
+        // --- Utility Functions ---
+
+        /**
+         * Formats bytes into human-readable string (KB, MB, etc.)
+         */
+        function formatBytes(bytes) {
+            if (!bytes || bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        /**
+         * Generates a unique ID for each queued track
+         */
+        function generateId() {
+            return 'trk_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 8);
+        }
+
+        /**
+         * Replaces .m4a extension with .mp3
+         */
+        function getMp3Filename(originalName) {
+            return originalName.replace(/\.[^/.]+$/, '') + '.mp3';
+        }
+
+        /**
+         * Displays a non-blocking toast notification
+         */
+        function showToast(message, type = 'info') {
+            const colors = {
+                info: 'bg-slate-800 border-slate-700 text-slate-100',
+                success: 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200',
+                error: 'bg-rose-950/90 border-rose-500/40 text-rose-200',
+                warning: 'bg-amber-950/90 border-amber-500/40 text-amber-200'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl border backdrop-blur-md shadow-xl text-sm font-medium transition-all duration-300 transform translate-y-0 opacity-100 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+
+            toastContainer.appendChild(toast);
+            setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        /**
+         * Lazily initializes and resumes a single shared AudioContext
+         */
+        function getAudioContext() {
+            if (!state.audioCtx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                state.audioCtx = new AudioCtx();
+            }
+            if (state.audioCtx.state === 'suspended') {
+                state.audioCtx.resume();
+            }
+            return state.audioCtx;
+        }
+
+        /**
+         * Converts Float32 PCM samples (-1.0 to 1.0) to Int16 PCM (-32768 to 32767)
+         */
+        function floatTo16BitPCM(float32Array) {
+            const int16 = new Int16Array(float32Array.length);
+            for (let i = 0; i < float32Array.length; i++) {
+                let s = Math.max(-1, Math.min(1, float32Array[i]));
+                int16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+            }
+            return int16;
+        }
+
+        /**
+         * Yields control back to the browser event loop for smooth UI updates
+         */
+        function yieldToMain() {
+            return new Promise(resolve => setTimeout(resolve, 0));
+        }
+
+        // --- File Handling & Queue Management ---
+
+        function addFiles(fileList) {
+            if (!fileList || fileList.length === 0) return;
+
+            let addedCount = 0;
+            let skippedCount = 0;
+
+            Array.from(fileList).forEach(file => {
+                const isM4a = file.name.toLowerCase().endsWith('.m4a') ||
+                              file.type === 'audio/mp4' ||
+                              file.type === 'audio/x-m4a';
+
+                if (!isM4a) {
+                    skippedCount++;
+                    return;
+                }
+
+                state.queue.push({
+                    id: generateId(),
+                    file: file,
+                    name: file.name,
+                    originalSize: file.size,
+                    status: 'ready', // ready | decoding | encoding | done | error
+                    progress: 0,
+                    mp3Blob: null,
+                    mp3Url: null,
+                    mp3Size: null,
+                    errorMsg: '',
+                    cancelled: false
+                });
+                addedCount++;
+            });
+
+            if (addedCount > 0) {
+                showToast(`Added ${addedCount} song${addedCount > 1 ? 's' : ''} to the queue.`, 'info');
+                renderQueue();
+                updateStats();
+            }
+
+            if (skippedCount > 0) {
+                showToast(`Skipped ${skippedCount} non-M4A file${skippedCount > 1 ? 's' : ''}.`, 'warning');
+            }
+        }
+
+        function removeTrack(id) {
+            const idx = state.queue.findIndex(t => t.id === id);
+            if (idx === -1) return;
+
+            const track = state.queue[idx];
+            track.cancelled = true;
+
+            // Stop playback if this track is playing
+            if (state.playingId === id) {
+                stopPlayback();
+            }
+
+            // Free memory
+            if (track.mp3Url) {
+                URL.revokeObjectURL(track.mp3Url);
+            }
+
+            state.queue.splice(idx, 1);
+            renderQueue();
+            updateStats();
+        }
+
+        function clearAll() {
+            stopPlayback();
+            state.queue.forEach(track => {
+                track.cancelled = true;
+                if (track.mp3Url) {
+                    URL.revokeObjectURL(track.mp3Url);
+                }
+            });
+            state.queue = [];
+            renderQueue();
+            updateStats();
+            showToast('Queue cleared.', 'info');
+        }
+
+        // --- Audio Preview Playback ---
+
+        function stopPlayback() {
+            if (state.currentAudio) {
+                state.currentAudio.pause();
+                state.currentAudio.currentTime = 0;
+                state.currentAudio = null;
+            }
+            const prevId = state.playingId;
+            state.playingId = null;
+            if (prevId) updatePlayButtonUI(prevId, false);
+        }
+
+        function togglePlay(id) {
+            const track = state.queue.find(t => t.id === id);
+            if (!track || !track.mp3Url) return;
+
+            if (state.playingId === id) {
+                stopPlayback();
+                return;
+            }
+
+            stopPlayback();
+
+            const audio = new Audio(track.mp3Url);
+            state.currentAudio = audio;
+            state.playingId = id;
+            updatePlayButtonUI(id, true);
+
+            audio.onended = () => {
+                if (state.playingId === id) {
+                    stopPlayback();
+                }
+            };
+
+            audio.play().catch(() => {
+                showToast('Unable to play audio preview.', 'error');
+                stopPlayback();
+            });
+        }
+
+        function updatePlayButtonUI(id, isPlaying) {
+            const btn = document.getElementById(`play-btn-${id}`);
+            if (!btn) return;
+            if (isPlaying) {
+                btn.innerHTML = `<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>`;
+                btn.classList.add('bg-indigo-600', 'text-white', 'border-indigo-500');
+                btn.classList.remove('bg-slate-800', 'text-slate-300', 'border-slate-700');
+                btn.title = 'Pause preview';
+            } else {
+                btn.innerHTML = `<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>`;
+                btn.classList.remove('bg-indigo-600', 'text-white', 'border-indigo-500');
+                btn.classList.add('bg-slate-800', 'text-slate-300', 'border-slate-700');
+                btn.title = 'Play preview';
+            }
+        }
+
+        // --- Core Conversion Engine (Web Audio API + LameJS) ---
+
+        async function convertTrack(track, kbps) {
+            try {
+                if (track.cancelled) return;
+
+                // Step 1: Decoding
+                track.status = 'decoding';
+                track.progress = 5;
+                updateTrackStatusUI(track);
+                updateStats();
+
+                const arrayBuffer = await track.file.arrayBuffer();
+                if (track.cancelled) return;
+
+                const audioCtx = getAudioContext();
+                const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+                if (track.cancelled) return;
+
+                // Step 2: Prepare PCM Data (Mono or Stereo)
+                const numChannels = Math.min(audioBuffer.numberOfChannels, 2);
+                const sampleRate = audioBuffer.sampleRate;
+                const leftFloat = audioBuffer.getChannelData(0);
+                const rightFloat = numChannels === 2 ? audioBuffer.getChannelData(1) : null;
+
+                const leftInt16 = floatTo16BitPCM(leftFloat);
+                const rightInt16 = rightFloat ? floatTo16BitPCM(rightFloat) : null;
+
+                // Step 3: Encode to MP3 in chunks asynchronously
+                track.status = 'encoding';
+                track.progress = 10;
+                updateTrackStatusUI(track);
+
+                const mp3Encoder = new lamejs.Mp3Encoder(numChannels, sampleRate, kbps);
+                const mp3Chunks = [];
+                const sampleBlockSize = 1152 * 40; // ~46,080 samples per yield for smooth UI & fast speed
+                const totalSamples = leftInt16.length;
+
+                for (let i = 0; i < totalSamples; i += sampleBlockSize) {
+                    if (track.cancelled) return;
+
+                    const leftChunk = leftInt16.subarray(i, i + sampleBlockSize);
+                    let mp3buf;
+
+                    if (numChannels === 2) {
+                        const rightChunk = rightInt16.subarray(i, i + sampleBlockSize);
+                        mp3buf = mp3Encoder.encodeBuffer(leftChunk, rightChunk);
+                    } else {
+                        mp3buf = mp3Encoder.encodeBuffer(leftChunk);
+                    }
+
+                    if (mp3buf.length > 0) {
+                        mp3Chunks.push(mp3buf);
+                    }
+
+                    // Update progress (10% -> 98%)
+                    const pct = Math.min(98, Math.round(10 + ((i + sampleBlockSize) / totalSamples) * 88));
+                    if (pct !== track.progress) {
+                        track.progress = pct;
+                        updateTrackStatusUI(track);
+                        updateStats();
+                    }
+
+                    await yieldToMain();
+                }
+
+                if (track.cancelled) return;
+
+                // Flush remaining MP3 frames
+                const flushBuf = mp3Encoder.flush();
+                if (flushBuf.length > 0) {
+                    mp3Chunks.push(flushBuf);
+                }
+
+                // Step 4: Finalize Blob
+                const mp3Blob = new Blob(mp3Chunks, { type: 'audio/mp3' });
+                track.mp3Blob = mp3Blob;
+                track.mp3Url = URL.createObjectURL(mp3Blob);
+                track.mp3Size = mp3Blob.size;
+                track.status = 'done';
+                track.progress = 100;
+
+                renderQueue();
+                updateStats();
+
+            } catch (err) {
+                if (track.cancelled) return;
+                console.error('Conversion failed for', track.name, err);
+                track.status = 'error';
+                track.progress = 0;
+                track.errorMsg = 'Could not decode M4A audio';
+                renderQueue();
+                updateStats();
+            }
+        }
+
+        /**
+         * Processes all 'ready' or 'error' tracks sequentially to protect browser memory
+         */
+        async function startBatchConversion() {
+            if (state.isConverting) return;
+
+            const pendingTracks = state.queue.filter(t => t.status === 'ready' || t.status === 'error');
+            if (pendingTracks.length === 0) return;
+
+            state.isConverting = true;
+            bitrateSelect.disabled = true;
+            convertAllBtn.disabled = true;
+            convertAllText.textContent = 'Converting...';
+
+            const kbps = parseInt(bitrateSelect.value, 10) || 192;
+
+            // Process sequentially, checking dynamically in case user adds more songs mid-batch
+            while (true) {
+                const nextTrack = state.queue.find(t => t.status === 'ready' && !t.cancelled);
+                if (!nextTrack) break;
+                await convertTrack(nextTrack, kbps);
+            }
+
+            state.isConverting = false;
+            bitrateSelect.disabled = false;
+            convertAllText.textContent = 'Convert All';
+            updateStats();
+
+            const doneCount = state.queue.filter(t => t.status === 'done').length;
+            if (doneCount > 0) {
+                showToast(`Conversion complete! ${doneCount} MP3 file${doneCount > 1 ? 's' : ''} ready.`, 'success');
+            }
+        }
+
+        // --- Downloads (Individual & Batch ZIP) ---
+
+        function downloadSingle(id) {
+            const track = state.queue.find(t => t.id === id);
+            if (!track || !track.mp3Url) return;
+
+            const a = document.createElement('a');
+            a.href = track.mp3Url;
+            a.download = getMp3Filename(track.name);
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
+
+        async function downloadAllZip() {
+            const completed = state.queue.filter(t => t.status === 'done' && t.mp3Blob);
+            if (completed.length === 0) return;
+
+            const originalHtml = downloadZipBtn.innerHTML;
+            downloadZipBtn.disabled = true;
+            downloadZipBtn.innerHTML = `<svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg><span>Zipping...</span>`;
+
+            try {
+                const zip = new JSZip();
+                const usedNames = {};
+
+                completed.forEach(track => {
+                    let filename = getMp3Filename(track.name);
+                    if (usedNames[filename]) {
+                        const count = usedNames[filename]++;
+                        filename = filename.replace(/\.mp3$/i, ` (${count}).mp3`);
+                    } else {
+                        usedNames[filename] = 1;
+                    }
+                    zip.file(filename, track.mp3Blob);
+                });
+
+                const zipBlob = await zip.generateAsync({ type: 'blob' });
+                const zipUrl = URL.createObjectURL(zipBlob);
+                const a = document.createElement('a');
+                a.href = zipUrl;
+                a.download = `SonicShift_MP3s_${new Date().toISOString().slice(0, 10)}.zip`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+
+                setTimeout(() => URL.revokeObjectURL(zipUrl), 5000);
+                showToast(`Downloaded ${completed.length} MP3s as ZIP.`, 'success');
+            } catch (err) {
+                console.error('ZIP creation failed:', err);
+                showToast('Failed to create ZIP archive.', 'error');
+            } finally {
+                downloadZipBtn.innerHTML = originalHtml;
+                updateStats();
+            }
+        }
+
+        // --- UI Rendering & Targeted Updates ---
+
+        function getStatusBadgeHtml(track) {
+            switch (track.status) {
+                case 'ready':
+                    return `<span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">Ready</span>`;
+                case 'decoding':
+                    return `<span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30 animate-pulse">Decoding...</span>`;
+                case 'encoding':
+                    return `<span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">Encoding ${track.progress}%</span>`;
+                case 'done':
+                    return `<span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Done</span>`;
+                case 'error':
+                    return `<span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30" title="${track.errorMsg}">Error</span>`;
+                default:
+                    return '';
+            }
+        }
+
+        /**
+         * Targeted DOM update for smooth progress bar animation without re-rendering the entire list
+         */
+        function updateTrackStatusUI(track) {
+            const badgeEl = document.getElementById(`status-badge-${track.id}`);
+            const barEl = document.getElementById(`progress-bar-${track.id}`);
+            if (badgeEl) badgeEl.innerHTML = getStatusBadgeHtml(track);
+            if (barEl) barEl.style.width = `${track.progress}%`;
+        }
+
+        /**
+         * Updates summary stats and enables/disables global action buttons
+         */
+        function updateStats() {
+            const total = state.queue.length;
+            const done = state.queue.filter(t => t.status === 'done').length;
+            const ready = state.queue.filter(t => t.status === 'ready').length;
+
+            let totalProgress = 0;
+            if (total > 0) {
+                const sum = state.queue.reduce((acc, t) => acc + (t.status === 'done' ? 100 : t.progress), 0);
+                totalProgress = Math.round(sum / total);
+            }
+
+            statTotal.textContent = total;
+            statDone.textContent = done;
+            statPercent.textContent = `${totalProgress}%`;
+            overallProgressBar.style.width = `${totalProgress}%`;
+
+            convertAllBtn.disabled = state.isConverting || ready === 0;
+            downloadZipBtn.disabled = done < 2;
+            clearAllBtn.disabled = total === 0;
+            emptyState.classList.toggle('hidden', total > 0);
+        }
+
+        /**
+         * Renders the full queue list
+         */
+        function renderQueue() {
+            queueList.innerHTML = '';
+
+            state.queue.forEach(track => {
+                const card = document.createElement('div');
+                card.className = 'rounded-2xl bg-slate-900/70 backdrop-blur-md border border-slate-800/90 p-4 transition-all hover:border-slate-700/90';
+
+                const isPlaying = state.playingId === track.id;
+                const sizeText = track.mp3Size
+                    ? `${formatBytes(track.originalSize)} <span class="text-slate-600 mx-1">→</span> <span class="text-emerald-400 font-medium">${formatBytes(track.mp3Size)} MP3</span>`
+                    : `${formatBytes(track.originalSize)} M4A`;
+
+                card.innerHTML = `
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <!-- Song Info -->
+                        <div class="flex items-center gap-3 min-w-0 flex-1">
+                            <div class="w-10 h-10 rounded-xl bg-slate-800/90 border border-slate-700/80 flex items-center justify-center shrink-0">
+                                <svg class="w-5 h-5 ${track.status === 'done' ? 'text-emerald-400' : 'text-indigo-400'}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+                                </svg>
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <p class="text-sm font-semibold text-slate-100 truncate max-w-xs sm:max-w-md" title="${track.name}">${track.name}</p>
+                                    <div id="status-badge-${track.id}">${getStatusBadgeHtml(track)}</div>
+                                </div>
+                                <p class="text-xs text-slate-400 mt-0.5">${sizeText}</p>
+                            </div>
+                        </div>
+
+                        <!-- Action Buttons -->
+                        <div class="flex items-center gap-2 self-end sm:self-center shrink-0">
+                            ${track.status === 'done' ? `
+                                <button id="play-btn-${track.id}" type="button" onclick="togglePlay('${track.id}')"
+                                        title="${isPlaying ? 'Pause preview' : 'Play preview'}"
+                                        class="p-2.5 rounded-xl border transition-all active:scale-95 ${isPlaying ? 'bg-indigo-600 text-white border-indigo-500' : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'}">
+                                    ${isPlaying
+                                        ? `<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z"/></svg>`
+                                        : `<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>`
+                                    }
+                                </button>
+                                <button type="button" onclick="downloadSingle('${track.id}')"
+                                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition-all active:scale-95">
+                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                                    </svg>
+                                    Download MP3
+                                </button>
+                            ` : ''}
+
+                            <button type="button" onclick="removeTrack('${track.id}')" title="Remove from queue"
+                                    class="p-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/20 hover:text-rose-300 text-slate-400 border border-slate-700/80 hover:border-rose-500/40 transition-all active:scale-95">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Per-File Progress Bar -->
+                    <div class="mt-3 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                        <div id="progress-bar-${track.id}"
+                             class="h-full rounded-full transition-all duration-200 ${track.status === 'done' ? 'bg-emerald-500' : track.status === 'error' ? 'bg-rose-500' : 'bg-gradient-to-r from-indigo-500 to-violet-500'}"
+                             style="width: ${track.progress}%"></div>
+                    </div>
+                `;
+
+                queueList.appendChild(card);
+            });
+        }
+
+        // --- Event Listeners ---
+
+        // Click to browse
+        dropzone.addEventListener('click', (e) => {
+            if (e.target !== fileInput) fileInput.click();
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            addFiles(e.target.files);
+            fileInput.value = ''; // Allow re-selecting the same file if needed
+        });
+
+        // Drag and drop events
+        ['dragenter', 'dragover'].forEach(evt => {
+            dropzone.addEventListener(evt, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropzone.classList.add('drop-active');
+            });
+        });
+
+        ['dragleave', 'drop'].forEach(evt => {
+            dropzone.addEventListener(evt, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropzone.classList.remove('drop-active');
+            });
+        });
+
+        dropzone.addEventListener('drop', (e) => {
+            addFiles(e.dataTransfer.files);
+        });
+
+        // Action buttons
+        convertAllBtn.addEventListener('click', startBatchConversion);
+        downloadZipBtn.addEventListener('click', downloadAllZip);
+        clearAllBtn.addEventListener('click', clearAll);
+
+        // Initial UI sync
+        updateStats();
+    </script>
+</body>
+</html>
